@@ -230,7 +230,7 @@ return {
 
         private static async Task<T> CallAPIMehodAsync<T>(string method, Dictionary<string, string> parameters = null) {
             if (parameters == null) parameters = new Dictionary<string, string>();
-            parameters.Add("v", "5.221");
+            parameters.Add("v", "5.288");
 
             if (httpClient.DefaultRequestHeaders.Authorization == null)
                 httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", AccessToken);
