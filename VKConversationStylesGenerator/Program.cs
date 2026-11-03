@@ -60,10 +60,11 @@ return {
         static string OutputPath = Environment.CurrentDirectory + Path.DirectorySeparatorChar;
         static string AccessToken;
         static bool RemoveUnnecessaryBackgrounds = false;
-        static string BackgroundsURLPath = String.Empty;
+        static string BackgroundsURLPath = string.Empty;
 
         static ExecStylesResponse StylesInfo;
         static Dictionary<string, List<StyleLang>> Names;
+        static List<string> FailedBackgrounds = new List<string>();
 
         static void Main(string[] args) {
             var ver = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion;
@@ -87,16 +88,24 @@ return {
             AccessToken = "YOUR_ACCESS_TOKEN_FOR_DEBUG_PURPOSES";
 #endif
 
-            if (String.IsNullOrWhiteSpace(AccessToken)) WriteInstructionAndQuit();
+            if (string.IsNullOrWhiteSpace(AccessToken)) WriteInstructionAndQuit();
             if (Path.EndsInDirectorySeparator(OutputPath)) OutputPath = Path.Combine(OutputPath, "chat_styles.json");
             Console.WriteLine($"Output file is {OutputPath}");
             Console.WriteLine($"Remove unnecessary backgrounds: {RemoveUnnecessaryBackgrounds}");
-            if (!String.IsNullOrEmpty(BackgroundsURLPath)) Console.WriteLine($"The backgrounds will be downloaded in output folder and their links in output file will be changed to \"{BackgroundsURLPath}file.png\"");
-            Console.WriteLine(String.Empty);
+            if (!string.IsNullOrEmpty(BackgroundsURLPath)) Console.WriteLine($"The backgrounds will be downloaded in output folder and their links in output file will be changed to \"{BackgroundsURLPath}file.png\"");
+            Console.WriteLine(string.Empty);
 
             Start().Wait();
             SecondPhase().Wait();
             ProcessAndSave();
+
+            if (FailedBackgrounds.Count > 0)
+            {
+                Console.WriteLine(string.Empty);
+                Console.WriteLine("Below are links to backgrounds that failed loading:");
+                foreach (string link in CollectionsMarshal.AsSpan(FailedBackgrounds))
+                    Console.WriteLine(link);
+            }
 
             Console.WriteLine("All done!");
         }
@@ -143,7 +152,7 @@ return {
                 }
 
                 // Download backgrounds
-                if (!String.IsNullOrEmpty(BackgroundsURLPath)) {
+                if (!string.IsNullOrEmpty(BackgroundsURLPath)) {
                     for (ushort i = 0; i < StylesInfo.Backgrounds.Count; i++) {
                         var background = StylesInfo.Backgrounds[i];
                         DownloadBackgroundAsync(background.Id + "_light", background.Light).Wait();
@@ -173,33 +182,44 @@ return {
 
         private static async Task DownloadBackgroundAsync(string name, BackgroundSources background) {
             Console.Write($"Downloading background \"{name}\". Type: {background.Type}... ");
-            string link = String.Empty;
+            string link = string.Empty;
 
             if (background.Type == "vector" && background.Vector != null) {
                 link = background.Vector.SVG?.Url;
             } else if (background.Type == "raster" && background.Raster != null) {
                 link = background.Raster.Url;
             }
-            if (String.IsNullOrEmpty(link)) {
-                Console.WriteLine($"Background object or links not found!");
+            if (string.IsNullOrEmpty(link)) {
+                Console.WriteLine($"FAILED: Background object or links not found!");
                 return;
             }
 
             var split = OutputPath.Split(Path.DirectorySeparatorChar).ToList();
             split.Remove(split.Last());
-            string outputFolder = String.Join(Path.DirectorySeparatorChar, split);
+            string outputFolder = string.Join(Path.DirectorySeparatorChar, split);
             string outputFileName = $"{name}{Path.GetExtension(link)}";
 
-            var data = await httpClient.GetByteArrayAsync(link);
-            File.WriteAllBytes(Path.Combine(outputFolder, outputFileName), data);
+            try
+            {
+                var data = await httpClient.GetByteArrayAsync(link);
+                File.WriteAllBytes(Path.Combine(outputFolder, outputFileName), data);
 
-            if (background.Type == "vector" && background.Vector != null) {
-                background.Vector.SVG.Url = $"{BackgroundsURLPath}{outputFileName}";
-            } else if (background.Type == "raster" && background.Raster != null) {
-                background.Raster.Url = $"{BackgroundsURLPath}{outputFileName}";
+                if (background.Type == "vector" && background.Vector != null)
+                {
+                    background.Vector.SVG.Url = $"{BackgroundsURLPath}{outputFileName}";
+                }
+                else if (background.Type == "raster" && background.Raster != null)
+                {
+                    background.Raster.Url = $"{BackgroundsURLPath}{outputFileName}";
+                }
+
+                Console.WriteLine($"OK! (file name: {outputFileName})");
+            } catch (HttpRequestException hex)
+            {
+                FailedBackgrounds.Add(link);
+                Console.WriteLine($"FAILED: ${hex.Message}");
+                return;
             }
-
-            Console.WriteLine($"OK! (file name: {outputFileName})");
         }
 
         private static void WriteInstructionAndQuit() {
@@ -230,11 +250,11 @@ return {
 
         private static async Task<T> CallAPIMehodAsync<T>(string method, Dictionary<string, string> parameters = null) {
             if (parameters == null) parameters = new Dictionary<string, string>();
-            parameters.Add("v", "5.288");
+            parameters.Add("v", "5.289");
 
             if (httpClient.DefaultRequestHeaders.Authorization == null)
                 httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", AccessToken);
-            HttpRequestMessage hmsg = new HttpRequestMessage(HttpMethod.Post, new Uri($"https://api.vk.com/method/{method}"));
+            HttpRequestMessage hmsg = new HttpRequestMessage(HttpMethod.Post, new Uri($"https://api.vk.ru/method/{method}"));
             hmsg.Content = new FormUrlEncodedContent(parameters);
 
             var response = await httpClient.SendAsync(hmsg);
