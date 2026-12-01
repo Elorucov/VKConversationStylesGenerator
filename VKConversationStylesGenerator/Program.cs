@@ -57,53 +57,53 @@ return {
 };
 ";
 
-        static string OutputPath = Environment.CurrentDirectory + Path.DirectorySeparatorChar;
-        static string AccessToken;
-        static bool RemoveUnnecessaryBackgrounds = false;
-        static string BackgroundsURLPath = string.Empty;
+        static string _outputPath = Environment.CurrentDirectory + Path.DirectorySeparatorChar;
+        static string _accessToken;
+        static bool _removeUnnecessaryBackgrounds = false;
+        static string _backgroundsURLPath = string.Empty;
 
-        static ExecStylesResponse StylesInfo;
-        static Dictionary<string, List<StyleLang>> Names;
-        static List<string> FailedBackgrounds = new List<string>();
+        static ExecStylesResponse _stylesInfo;
+        static Dictionary<string, List<StyleLang>> _names;
+        static List<string> _failedBackgrounds = new List<string>();
 
         static void Main(string[] args) {
             var ver = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion;
             Console.WriteLine($"VK Conversation Styles Generator v{ver} by Elchin Orujov (ELOR)");
             foreach (string arg in args) {
                 if (arg.StartsWith("-t=")) {
-                    AccessToken = arg.Substring(3);
+                    _accessToken = arg.Substring(3);
                 } else if (arg.StartsWith("-o=")) {
                     string path = arg.Substring(3);
-                    if (Path.IsPathFullyQualified(path)) OutputPath = path;
+                    if (Path.IsPathFullyQualified(path)) _outputPath = path;
                 } else if (arg == "-b") {
-                    RemoveUnnecessaryBackgrounds = true;
+                    _removeUnnecessaryBackgrounds = true;
                 } else if (arg.StartsWith("-d=")) {
                     string url = arg.Substring(3);
-                    if (Uri.IsWellFormedUriString(url, UriKind.Absolute)) BackgroundsURLPath = url;
-                    if (!BackgroundsURLPath.EndsWith("/")) BackgroundsURLPath = BackgroundsURLPath + "/";
+                    if (Uri.IsWellFormedUriString(url, UriKind.Absolute)) _backgroundsURLPath = url;
+                    if (!_backgroundsURLPath.EndsWith("/")) _backgroundsURLPath = _backgroundsURLPath + "/";
                 }
             }
 
 #if DEBUG
-            AccessToken = "YOUR_ACCESS_TOKEN_FOR_DEBUG_PURPOSES";
+            _accessToken = "YOUR_ACCESS_TOKEN_FOR_DEBUG_PURPOSES";
 #endif
 
-            if (string.IsNullOrWhiteSpace(AccessToken)) WriteInstructionAndQuit();
-            if (Path.EndsInDirectorySeparator(OutputPath)) OutputPath = Path.Combine(OutputPath, "chat_styles.json");
-            Console.WriteLine($"Output file is {OutputPath}");
-            Console.WriteLine($"Remove unnecessary backgrounds: {RemoveUnnecessaryBackgrounds}");
-            if (!string.IsNullOrEmpty(BackgroundsURLPath)) Console.WriteLine($"The backgrounds will be downloaded in output folder and their links in output file will be changed to \"{BackgroundsURLPath}file.png\"");
+            if (string.IsNullOrWhiteSpace(_accessToken)) WriteInstructionAndQuit();
+            if (Path.EndsInDirectorySeparator(_outputPath)) _outputPath = Path.Combine(_outputPath, "chat_styles.json");
+            Console.WriteLine($"Output file is {_outputPath}");
+            Console.WriteLine($"Remove unnecessary backgrounds: {_removeUnnecessaryBackgrounds}");
+            if (!string.IsNullOrEmpty(_backgroundsURLPath)) Console.WriteLine($"The backgrounds will be downloaded in output folder and their links in output file will be changed to \"{_backgroundsURLPath}file.png\"");
             Console.WriteLine(string.Empty);
 
             Start().Wait();
             SecondPhase().Wait();
             ProcessAndSave();
 
-            if (FailedBackgrounds.Count > 0)
+            if (_failedBackgrounds.Count > 0)
             {
                 Console.WriteLine(string.Empty);
                 Console.WriteLine("Below are links to backgrounds that failed loading:");
-                foreach (string link in CollectionsMarshal.AsSpan(FailedBackgrounds))
+                foreach (string link in CollectionsMarshal.AsSpan(_failedBackgrounds))
                     Console.WriteLine(link);
             }
 
@@ -116,9 +116,9 @@ return {
                 Dictionary<string, string> parameters = new Dictionary<string, string> {
                     { "code", execBaseCode }
                 };
-                StylesInfo = await CallAPIMehodAsync<ExecStylesResponse>("execute", parameters);
+                _stylesInfo = await CallAPIMehodAsync<ExecStylesResponse>("execute", parameters);
                 Console.WriteLine($"OK!");
-                Console.WriteLine($"Appearances: {StylesInfo.Appearances?.Count}, backgrounds: {StylesInfo.Backgrounds?.Count}; styles: {StylesInfo.Styles?.Count}.");
+                Console.WriteLine($"Appearances: {_stylesInfo.Appearances?.Count}, backgrounds: {_stylesInfo.Backgrounds?.Count}; styles: {_stylesInfo.Styles?.Count}.");
             } catch (Exception ex) {
                 Console.WriteLine("FAILED!");
                 WriteErrorAndQuit(ex);
@@ -131,7 +131,7 @@ return {
                 Dictionary<string, string> parameters = new Dictionary<string, string> {
                     { "code", execLangCode }
                 };
-                Names = await CallAPIMehodAsync<Dictionary<string, List<StyleLang>>>("execute", parameters);
+                _names = await CallAPIMehodAsync<Dictionary<string, List<StyleLang>>>("execute", parameters);
                 Console.WriteLine($"OK!");
             } catch (Exception ex) {
                 Console.WriteLine("FAILED!");
@@ -142,36 +142,36 @@ return {
         private static void ProcessAndSave() {
             try {
                 // Removing unnecessary backgrounds
-                if (RemoveUnnecessaryBackgrounds) {
+                if (_removeUnnecessaryBackgrounds) {
                     List<Background> necessary = new List<Background>();
-                    foreach (Style style in CollectionsMarshal.AsSpan(StylesInfo.Styles)) {
-                        var background = StylesInfo.Backgrounds.Where(b => b.Id == style.BackgroundId).FirstOrDefault();
+                    foreach (Style style in CollectionsMarshal.AsSpan(_stylesInfo.Styles)) {
+                        var background = _stylesInfo.Backgrounds.Where(b => b.Id == style.BackgroundId).FirstOrDefault();
                         if (background != null) necessary.Add(background);
                     }
-                    StylesInfo.Backgrounds = necessary;
+                    _stylesInfo.Backgrounds = necessary;
                 }
 
                 // Download backgrounds
-                if (!string.IsNullOrEmpty(BackgroundsURLPath)) {
-                    for (ushort i = 0; i < StylesInfo.Backgrounds.Count; i++) {
-                        var background = StylesInfo.Backgrounds[i];
+                if (!string.IsNullOrEmpty(_backgroundsURLPath)) {
+                    for (ushort i = 0; i < _stylesInfo.Backgrounds.Count; i++) {
+                        var background = _stylesInfo.Backgrounds[i];
                         DownloadBackgroundAsync(background.Id + "_light", background.Light).Wait();
                         DownloadBackgroundAsync(background.Id + "_dark", background.Dark).Wait();
-                        StylesInfo.Backgrounds[i] = background;
+                        _stylesInfo.Backgrounds[i] = background;
                     }
                 }
 
                 Console.Write($"Building and saving styles to file... ");
                 var output = new OutputStyles {
                     CreationTimestamp = DateTimeOffset.Now.ToUnixTimeSeconds(),
-                    Appearances = StylesInfo.Appearances,
-                    Backgrounds = StylesInfo.Backgrounds,
-                    Styles = StylesInfo.Styles,
-                    Names = Names
+                    Appearances = _stylesInfo.Appearances,
+                    Backgrounds = _stylesInfo.Backgrounds,
+                    Styles = _stylesInfo.Styles,
+                    Names = _names
                 };
 
                 string json = JsonConvert.SerializeObject(output, new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore });
-                File.WriteAllText(OutputPath, json);
+                File.WriteAllText(_outputPath, json);
 
                 Console.WriteLine($"OK!");
             } catch (Exception ex) {
@@ -194,7 +194,7 @@ return {
                 return;
             }
 
-            var split = OutputPath.Split(Path.DirectorySeparatorChar).ToList();
+            var split = _outputPath.Split(Path.DirectorySeparatorChar).ToList();
             split.Remove(split.Last());
             string outputFolder = string.Join(Path.DirectorySeparatorChar, split);
             string outputFileName = $"{name}{Path.GetExtension(link)}";
@@ -206,17 +206,17 @@ return {
 
                 if (background.Type == "vector" && background.Vector != null)
                 {
-                    background.Vector.SVG.Url = $"{BackgroundsURLPath}{outputFileName}";
+                    background.Vector.SVG.Url = $"{_backgroundsURLPath}{outputFileName}";
                 }
                 else if (background.Type == "raster" && background.Raster != null)
                 {
-                    background.Raster.Url = $"{BackgroundsURLPath}{outputFileName}";
+                    background.Raster.Url = $"{_backgroundsURLPath}{outputFileName}";
                 }
 
                 Console.WriteLine($"OK! (file name: {outputFileName})");
             } catch (HttpRequestException hex)
             {
-                FailedBackgrounds.Add(link);
+                _failedBackgrounds.Add(link);
                 Console.WriteLine($"FAILED: ${hex.Message}");
                 return;
             }
@@ -253,7 +253,7 @@ return {
             parameters.Add("v", "5.289");
 
             if (httpClient.DefaultRequestHeaders.Authorization == null)
-                httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", AccessToken);
+                httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
             HttpRequestMessage hmsg = new HttpRequestMessage(HttpMethod.Post, new Uri($"https://api.vk.ru/method/{method}"));
             hmsg.Content = new FormUrlEncodedContent(parameters);
 
