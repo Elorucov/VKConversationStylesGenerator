@@ -63,6 +63,8 @@ return {
         static string _outputPath = Environment.CurrentDirectory + Path.DirectorySeparatorChar;
         static string _accessToken;
         static bool _removeUnnecessaryBackgrounds = false;
+        static bool _useLegoAppearance = false;
+        static string _userAgent = string.Empty;
         static string _backgroundsURLPath = string.Empty;
 
         static ExecStylesResponse _stylesInfo;
@@ -88,6 +90,14 @@ return {
                 {
                     _removeUnnecessaryBackgrounds = true;
                 }
+                else if (arg == "-l")
+                {
+                    _useLegoAppearance = true;
+                }
+                else if (arg.StartsWith("-ua="))
+                {
+                    _userAgent = WebUtility.UrlDecode(arg.Substring(4));
+                }
                 else if (arg.StartsWith("-d="))
                 {
                     string url = arg.Substring(3);
@@ -104,6 +114,8 @@ return {
             if (Path.EndsInDirectorySeparator(_outputPath)) _outputPath = Path.Combine(_outputPath, "chat_styles.json");
             Console.WriteLine($"Output file is {_outputPath}");
             Console.WriteLine($"Remove unnecessary backgrounds: {_removeUnnecessaryBackgrounds}");
+            Console.WriteLine($"Pretend that the \"Lego\" design is enabled: {_useLegoAppearance}");
+            if (!string.IsNullOrEmpty(_userAgent)) Console.WriteLine($"User-Agent: {_userAgent}");
             if (!string.IsNullOrEmpty(_backgroundsURLPath)) Console.WriteLine($"The backgrounds will be downloaded in output folder and their links in output file will be changed to \"{_backgroundsURLPath}file.png\"");
             Console.WriteLine(string.Empty);
 
@@ -187,7 +199,7 @@ return {
                     }
                 }
 
-                Console.Write($"Building and saving styles to file... ");
+                Console.Write("Building and saving styles to file... ");
                 var output = new OutputStyles
                 {
                     CreationTimestamp = DateTimeOffset.Now.ToUnixTimeSeconds(),
@@ -200,7 +212,7 @@ return {
                 string json = JsonConvert.SerializeObject(output, new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore });
                 File.WriteAllText(_outputPath, json);
 
-                Console.WriteLine($"OK!");
+                Console.WriteLine("OK!");
             }
             catch (Exception ex)
             {
@@ -224,7 +236,7 @@ return {
             }
             if (string.IsNullOrEmpty(link))
             {
-                Console.WriteLine($"FAILED: Background object or links not found!");
+                Console.WriteLine("FAILED: Background object or links not found!");
                 return;
             }
 
@@ -252,7 +264,7 @@ return {
             catch (HttpRequestException hex)
             {
                 _failedBackgrounds.Add(link);
-                Console.WriteLine($"FAILED: ${hex.Message}");
+                Console.WriteLine($"FAILED: {hex.Message}");
                 return;
             }
         }
@@ -264,6 +276,8 @@ return {
             Console.WriteLine("-o (optional) — output path. If a file with the same name exist, it will be overwritten;");
             Console.WriteLine("-b (optional) — don't add unnecessary backgrounds whose IDs are not in styles;");
             Console.WriteLine("-d (optional) — download all backgrounds to output folder. Links of them in output file will be changed to local version of backgrounds (like this: \"url\":\"URL_FOLDER/mable_light.svg\").");
+            Console.WriteLine("-l (optional) — pretend that the \"Lego\" design (the new VK design) is enabled;");
+            Console.WriteLine("-ua (optional) — user-agent (url-encoded!)");
             Console.WriteLine("");
             Console.WriteLine("Example: if you want to generate styles file without unnecessary backgrounds, download these backgrounds and then upload it all to your server, type this:");
             Console.WriteLine("vkcsg -t=TOKEN -o=D:\\Styles\\ -b -d=https://example.com/styles/");
@@ -291,11 +305,15 @@ return {
         private static async Task<T> CallAPIMehodAsync<T>(string method, Dictionary<string, string> parameters = null)
         {
             if (parameters == null) parameters = new Dictionary<string, string>();
-            parameters.Add("v", "5.289");
+            parameters.Add("v", "5.299");
 
             if (httpClient.DefaultRequestHeaders.Authorization == null)
                 httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
+
             HttpRequestMessage hmsg = new HttpRequestMessage(HttpMethod.Post, new Uri($"https://api.vk.ru/method/{method}"));
+            if (!string.IsNullOrEmpty(_userAgent)) hmsg.Headers.Add("User-Agent", _userAgent);
+            if (_useLegoAppearance) hmsg.Headers.Add("X-LEGO-REDESIGN", "1");
+
             hmsg.Content = new FormUrlEncodedContent(parameters);
 
             var response = await httpClient.SendAsync(hmsg);
