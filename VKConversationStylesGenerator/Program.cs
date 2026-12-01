@@ -1,12 +1,14 @@
-﻿using System.Diagnostics;
+﻿using Newtonsoft.Json;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using Newtonsoft.Json;
 
-namespace VKConversationStylesGenerator {
-    public class OutputStyles : ExecStylesResponse {
+namespace VKConversationStylesGenerator
+{
+    public class OutputStyles : ExecStylesResponse
+    {
         [JsonProperty("creation_timestamp")]
         public long CreationTimestamp { get; set; }
 
@@ -14,7 +16,8 @@ namespace VKConversationStylesGenerator {
         public Dictionary<string, List<StyleLang>> Names { get; set; }
     }
 
-    public class Program {
+    public class Program
+    {
 
         // TODO: messages.getConversationStyles has "extended_styles" parameter
         // that allowing to return both appearances and backgrounds in one request.
@@ -66,18 +69,27 @@ return {
         static Dictionary<string, List<StyleLang>> _names;
         static List<string> _failedBackgrounds = new List<string>();
 
-        static void Main(string[] args) {
+        static void Main(string[] args)
+        {
             var ver = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion;
             Console.WriteLine($"VK Conversation Styles Generator v{ver} by Elchin Orujov (ELOR)");
-            foreach (string arg in args) {
-                if (arg.StartsWith("-t=")) {
+            foreach (string arg in args)
+            {
+                if (arg.StartsWith("-t="))
+                {
                     _accessToken = arg.Substring(3);
-                } else if (arg.StartsWith("-o=")) {
+                }
+                else if (arg.StartsWith("-o="))
+                {
                     string path = arg.Substring(3);
                     if (Path.IsPathFullyQualified(path)) _outputPath = path;
-                } else if (arg == "-b") {
+                }
+                else if (arg == "-b")
+                {
                     _removeUnnecessaryBackgrounds = true;
-                } else if (arg.StartsWith("-d=")) {
+                }
+                else if (arg.StartsWith("-d="))
+                {
                     string url = arg.Substring(3);
                     if (Uri.IsWellFormedUriString(url, UriKind.Absolute)) _backgroundsURLPath = url;
                     if (!_backgroundsURLPath.EndsWith("/")) _backgroundsURLPath = _backgroundsURLPath + "/";
@@ -110,41 +122,53 @@ return {
             Console.WriteLine("All done!");
         }
 
-        private static async Task Start() {
+        private static async Task Start()
+        {
             Console.Write($"Getting appearances, backgrounds and styles from VK... ");
-            try {
+            try
+            {
                 Dictionary<string, string> parameters = new Dictionary<string, string> {
                     { "code", execBaseCode }
                 };
                 _stylesInfo = await CallAPIMehodAsync<ExecStylesResponse>("execute", parameters);
                 Console.WriteLine($"OK!");
                 Console.WriteLine($"Appearances: {_stylesInfo.Appearances?.Count}, backgrounds: {_stylesInfo.Backgrounds?.Count}; styles: {_stylesInfo.Styles?.Count}.");
-            } catch (Exception ex) {
+            }
+            catch (Exception ex)
+            {
                 Console.WriteLine("FAILED!");
                 WriteErrorAndQuit(ex);
             }
         }
 
-        private static async Task SecondPhase() {
+        private static async Task SecondPhase()
+        {
             Console.Write($"Getting localized names from VK... ");
-            try {
+            try
+            {
                 Dictionary<string, string> parameters = new Dictionary<string, string> {
                     { "code", execLangCode }
                 };
                 _names = await CallAPIMehodAsync<Dictionary<string, List<StyleLang>>>("execute", parameters);
                 Console.WriteLine($"OK!");
-            } catch (Exception ex) {
+            }
+            catch (Exception ex)
+            {
                 Console.WriteLine("FAILED!");
                 WriteErrorAndQuit(ex);
             }
         }
 
-        private static void ProcessAndSave() {
-            try {
+        private static void ProcessAndSave()
+        {
+            try
+            {
                 // Removing unnecessary backgrounds
-                if (_removeUnnecessaryBackgrounds) {
+                if (_removeUnnecessaryBackgrounds)
+                {
                     List<Background> necessary = new List<Background>();
-                    foreach (Style style in CollectionsMarshal.AsSpan(_stylesInfo.Styles)) {
+                    foreach (Style style in CollectionsMarshal.AsSpan(_stylesInfo.Styles))
+                    {
                         var background = _stylesInfo.Backgrounds.Where(b => b.Id == style.BackgroundId).FirstOrDefault();
                         if (background != null) necessary.Add(background);
                     }
@@ -152,8 +176,10 @@ return {
                 }
 
                 // Download backgrounds
-                if (!string.IsNullOrEmpty(_backgroundsURLPath)) {
-                    for (ushort i = 0; i < _stylesInfo.Backgrounds.Count; i++) {
+                if (!string.IsNullOrEmpty(_backgroundsURLPath))
+                {
+                    for (ushort i = 0; i < _stylesInfo.Backgrounds.Count; i++)
+                    {
                         var background = _stylesInfo.Backgrounds[i];
                         DownloadBackgroundAsync(background.Id + "_light", background.Light).Wait();
                         DownloadBackgroundAsync(background.Id + "_dark", background.Dark).Wait();
@@ -162,7 +188,8 @@ return {
                 }
 
                 Console.Write($"Building and saving styles to file... ");
-                var output = new OutputStyles {
+                var output = new OutputStyles
+                {
                     CreationTimestamp = DateTimeOffset.Now.ToUnixTimeSeconds(),
                     Appearances = _stylesInfo.Appearances,
                     Backgrounds = _stylesInfo.Backgrounds,
@@ -174,22 +201,29 @@ return {
                 File.WriteAllText(_outputPath, json);
 
                 Console.WriteLine($"OK!");
-            } catch (Exception ex) {
+            }
+            catch (Exception ex)
+            {
                 Console.WriteLine("FAILED!");
                 WriteErrorAndQuit(ex);
             }
         }
 
-        private static async Task DownloadBackgroundAsync(string name, BackgroundSources background) {
+        private static async Task DownloadBackgroundAsync(string name, BackgroundSources background)
+        {
             Console.Write($"Downloading background \"{name}\". Type: {background.Type}... ");
             string link = string.Empty;
 
-            if (background.Type == "vector" && background.Vector != null) {
+            if (background.Type == "vector" && background.Vector != null)
+            {
                 link = background.Vector.SVG?.Url;
-            } else if (background.Type == "raster" && background.Raster != null) {
+            }
+            else if (background.Type == "raster" && background.Raster != null)
+            {
                 link = background.Raster.Url;
             }
-            if (string.IsNullOrEmpty(link)) {
+            if (string.IsNullOrEmpty(link))
+            {
                 Console.WriteLine($"FAILED: Background object or links not found!");
                 return;
             }
@@ -214,7 +248,8 @@ return {
                 }
 
                 Console.WriteLine($"OK! (file name: {outputFileName})");
-            } catch (HttpRequestException hex)
+            }
+            catch (HttpRequestException hex)
             {
                 _failedBackgrounds.Add(link);
                 Console.WriteLine($"FAILED: ${hex.Message}");
@@ -222,7 +257,8 @@ return {
             }
         }
 
-        private static void WriteInstructionAndQuit() {
+        private static void WriteInstructionAndQuit()
+        {
             Console.WriteLine("Usage: vkcsg -t=ACCESS_TOKEN -o=OUTPUT -b -d=URL_FOLDER");
             Console.WriteLine("-t (required) — access token from official VK app (android, ios or vk messenger);");
             Console.WriteLine("-o (optional) — output path. If a file with the same name exist, it will be overwritten;");
@@ -234,10 +270,14 @@ return {
             Process.GetCurrentProcess().Kill();
         }
 
-        private static void WriteErrorAndQuit(Exception ex) {
-            if (ex is APIException apiex) {
+        private static void WriteErrorAndQuit(Exception ex)
+        {
+            if (ex is APIException apiex)
+            {
                 Console.WriteLine($"VK API returns an error {apiex.Code}!\n{apiex.Message}");
-            } else {
+            }
+            else
+            {
                 Console.WriteLine($"An error occured! HResult: 0x{ex.HResult.ToString("x8")}!\n{ex.Message}");
             }
             Process.GetCurrentProcess().Kill();
@@ -248,7 +288,8 @@ return {
 
         static HttpClient httpClient = new HttpClient(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
 
-        private static async Task<T> CallAPIMehodAsync<T>(string method, Dictionary<string, string> parameters = null) {
+        private static async Task<T> CallAPIMehodAsync<T>(string method, Dictionary<string, string> parameters = null)
+        {
             if (parameters == null) parameters = new Dictionary<string, string>();
             parameters.Add("v", "5.289");
 
