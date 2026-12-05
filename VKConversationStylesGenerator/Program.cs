@@ -1,14 +1,26 @@
 ﻿using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace VKConversationStylesGenerator
 {
-    public class OutputStyles : ExecStylesResponse
+
+    public sealed class OutputStyles
     {
+        [JsonProperty("appearances")]
+        public List<Appearance> Appearances { get; init; }
+
+        [JsonProperty("backgrounds")]
+        public List<Background> Backgrounds { get; set; }
+
+        [JsonProperty("styles")]
+        public List<Style> Styles { get; init; }
+
         [JsonProperty("creation_timestamp")]
         public long CreationTimestamp { get; set; }
 
@@ -16,64 +28,22 @@ namespace VKConversationStylesGenerator
         public Dictionary<string, List<StyleLang>> Names { get; set; }
     }
 
-    public class Program
+    public static class Program
     {
-
-        // TODO: messages.getConversationStyles has "extended_styles" parameter
-        // that allowing to return both appearances and backgrounds in one request.
-        static string execBaseCode = @"
-var forks = {
-  '1': fork(API.messages.getAppearances({show_hidden: ""1""})),
-  '2': fork(API.messages.getBackgrounds({show_hidden: ""1""})),
-  '3': fork(API.messages.getConversationStyles({show_hidden: ""1""}))
-};
-var r = {
-  'appearances': wait(forks['1']),
-  'backgrounds': wait(forks['2']),
-  'styles': wait(forks['3'])
-};
-return {
-  'appearances': r.appearances.appearances,
-  'backgrounds': r.backgrounds.backgrounds,
-  'styles': r.styles.items,
-};
-";
-
-        static string execLangCode = @"
-var forks = {
-  '1': fork(API.messages.getConversationStylesLang({""lang"":""en""})),
-  '2': fork(API.messages.getConversationStylesLang({""lang"":""ru""})),
-  '3': fork(API.messages.getConversationStylesLang({""lang"":""uk""})),
-  '4': fork(API.messages.getConversationStylesLang({""lang"":""az""})),
-};
-var r = {
-  'lang_en': wait(forks['1']),
-  'lang_ru': wait(forks['2']),
-  'lang_uk': wait(forks['3']),
-  'lang_az': wait(forks['4']),
-};
-return {
-  'en': r.lang_en.styles,
-  'ru': r.lang_ru.styles,
-  'uk': r.lang_uk.styles,
-  'az': r.lang_az.styles
-};
-";
-
         static string _outputPath = Environment.CurrentDirectory + Path.DirectorySeparatorChar;
         static string _accessToken;
         static bool _removeUnnecessaryBackgrounds = false;
         static bool _useLegoAppearance = false;
+        static bool _onlyActual = false;
         static string _userAgent = string.Empty;
         static string _backgroundsURLPath = string.Empty;
 
-        static ExecStylesResponse _stylesInfo;
-        static Dictionary<string, List<StyleLang>> _names;
+        static OutputStyles _stylesInfo;
         static List<string> _failedBackgrounds = new List<string>();
 
         static void Main(string[] args)
         {
-            var ver = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion;
+            var ver = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion.Split('+')[0];
             Console.WriteLine($"VK Conversation Styles Generator v{ver} by Elchin Orujov (ELOR)");
             foreach (string arg in args)
             {
@@ -94,6 +64,10 @@ return {
                 {
                     _useLegoAppearance = true;
                 }
+                else if (arg == "-a")
+                {
+                    _onlyActual = true;
+                }
                 else if (arg.StartsWith("-ua="))
                 {
                     _userAgent = WebUtility.UrlDecode(arg.Substring(4));
@@ -108,6 +82,11 @@ return {
 
 #if DEBUG
             _accessToken = "YOUR_ACCESS_TOKEN_FOR_DEBUG_PURPOSES";
+            _removeUnnecessaryBackgrounds = true;
+            _useLegoAppearance = true;
+            _onlyActual = true;
+            _userAgent = "com.vk.vkclient/8200 (iPhone, iOS 15.0.1, iPhone10,4, Scale/2.0)";
+            _backgroundsURLPath = "https://elorucov.github.io/laney/v2/backgrounds/";
 #endif
 
             if (string.IsNullOrWhiteSpace(_accessToken)) WriteInstructionAndQuit();
@@ -115,6 +94,7 @@ return {
             Console.WriteLine($"Output file is {_outputPath}");
             Console.WriteLine($"Remove unnecessary backgrounds: {_removeUnnecessaryBackgrounds}");
             Console.WriteLine($"Pretend that the \"Lego\" design is enabled: {_useLegoAppearance}");
+            Console.WriteLine($"Retrieve only actual styles: {_onlyActual}");
             if (!string.IsNullOrEmpty(_userAgent)) Console.WriteLine($"User-Agent: {_userAgent}");
             if (!string.IsNullOrEmpty(_backgroundsURLPath)) Console.WriteLine($"The backgrounds will be downloaded in output folder and their links in output file will be changed to \"{_backgroundsURLPath}file.png\"");
             Console.WriteLine(string.Empty);
@@ -139,10 +119,26 @@ return {
             Console.Write($"Getting appearances, backgrounds and styles from VK... ");
             try
             {
-                Dictionary<string, string> parameters = new Dictionary<string, string> {
-                    { "code", execBaseCode }
+                List<VKAPIMethod> methods = new List<VKAPIMethod> { 
+                    new VKAPIMethod<GetAppearancesResponse>("messages.getAppearances", new Dictionary<string, string> {{ "show_hidden", "1" }}),
+                    new VKAPIMethod<GetBackgroundsResponse>("messages.getBackgrounds", new Dictionary<string, string> {{ "show_hidden", "1" }}),
+                    new VKAPIMethod<GetStylesResponse>("messages.getConversationStyles", new Dictionary<string, string> {{ "show_hidden", _onlyActual ? "0" : "1" } })
                 };
-                _stylesInfo = await CallAPIMehodAsync<ExecStylesResponse>("execute", parameters);
+
+                var responses = await CallBatchAsync(methods);
+
+                foreach (var response in responses)
+                {
+                    if (response.Error != null) throw response.Error;
+                }
+
+                _stylesInfo = new OutputStyles
+                {
+                    Appearances = responses[0].GetResponse<GetAppearancesResponse>().Appearances,
+                    Backgrounds = responses[1].GetResponse<GetBackgroundsResponse>().Backgrounds,
+                    Styles = responses[2].GetResponse<GetStylesResponse>().Items
+                };
+
                 Console.WriteLine($"OK!");
                 Console.WriteLine($"Appearances: {_stylesInfo.Appearances?.Count}, backgrounds: {_stylesInfo.Backgrounds?.Count}; styles: {_stylesInfo.Styles?.Count}.");
             }
@@ -158,10 +154,23 @@ return {
             Console.Write($"Getting localized names from VK... ");
             try
             {
-                Dictionary<string, string> parameters = new Dictionary<string, string> {
-                    { "code", execLangCode }
+                List<VKAPIMethod> methods = new List<VKAPIMethod> {
+                    new VKAPIMethod<GetStylesLangResponse>("messages.getConversationStylesLang", new Dictionary<string, string> { { "lang", "en" } }),
+                    new VKAPIMethod<GetStylesLangResponse>("messages.getConversationStylesLang", new Dictionary<string, string> { { "lang", "ru" } }),
+                    new VKAPIMethod<GetStylesLangResponse>("messages.getConversationStylesLang", new Dictionary<string, string> { { "lang", "uk" } })
                 };
-                _names = await CallAPIMehodAsync<Dictionary<string, List<StyleLang>>>("execute", parameters);
+
+                var responses = await CallBatchAsync(methods);
+                _stylesInfo.Names = new Dictionary<string, List<StyleLang>>();
+
+                foreach (var response in responses)
+                {
+                    if (response.Error != null) throw response.Error;
+
+                    var data = response.GetResponse<GetStylesLangResponse>();
+                    _stylesInfo.Names.Add(data.Lang, data.Styles);
+                }
+
                 Console.WriteLine($"OK!");
             }
             catch (Exception ex)
@@ -181,13 +190,14 @@ return {
                     List<Background> necessary = new List<Background>();
                     foreach (Style style in CollectionsMarshal.AsSpan(_stylesInfo.Styles))
                     {
-                        var background = _stylesInfo.Backgrounds.Where(b => b.Id == style.BackgroundId).FirstOrDefault();
+                        var background = _stylesInfo.Backgrounds.FirstOrDefault(b => b.Id == style.BackgroundId);
                         if (background != null) necessary.Add(background);
                     }
                     _stylesInfo.Backgrounds = necessary;
                 }
 
                 // Download backgrounds
+                Console.WriteLine($"Starting download {_stylesInfo.Backgrounds.Count} background(s).");
                 if (!string.IsNullOrEmpty(_backgroundsURLPath))
                 {
                     for (ushort i = 0; i < _stylesInfo.Backgrounds.Count; i++)
@@ -199,17 +209,10 @@ return {
                     }
                 }
 
-                Console.Write("Building and saving styles to file... ");
-                var output = new OutputStyles
-                {
-                    CreationTimestamp = DateTimeOffset.Now.ToUnixTimeSeconds(),
-                    Appearances = _stylesInfo.Appearances,
-                    Backgrounds = _stylesInfo.Backgrounds,
-                    Styles = _stylesInfo.Styles,
-                    Names = _names
-                };
+                Console.Write("Saving styles to file... ");
+                _stylesInfo.CreationTimestamp = DateTimeOffset.Now.ToUnixTimeSeconds();
 
-                string json = JsonConvert.SerializeObject(output, new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore });
+                string json = JsonConvert.SerializeObject(_stylesInfo, new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore });
                 File.WriteAllText(_outputPath, json);
 
                 Console.WriteLine("OK!");
@@ -277,6 +280,7 @@ return {
             Console.WriteLine("-b (optional) — don't add unnecessary backgrounds whose IDs are not in styles;");
             Console.WriteLine("-d (optional) — download all backgrounds to output folder. Links of them in output file will be changed to local version of backgrounds (like this: \"url\":\"URL_FOLDER/mable_light.svg\").");
             Console.WriteLine("-l (optional) — pretend that the \"Lego\" design (the new VK design) is enabled;");
+            Console.WriteLine("-a (optional) — retrieve only actual styles;");
             Console.WriteLine("-ua (optional) — user-agent (url-encoded!)");
             Console.WriteLine("");
             Console.WriteLine("Example: if you want to generate styles file without unnecessary backgrounds, download these backgrounds and then upload it all to your server, type this:");
@@ -302,31 +306,94 @@ return {
 
         static HttpClient httpClient = new HttpClient(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All });
 
-        private static async Task<T> CallAPIMehodAsync<T>(string method, Dictionary<string, string> parameters = null)
+        //private static async Task<T> CallAPIAsync<T>(string jsonRequest)
+        //{
+        //    if (httpClient.DefaultRequestHeaders.Authorization == null)
+        //        httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
+
+        //    HttpRequestMessage hmsg = new HttpRequestMessage(HttpMethod.Post, new Uri($"https://internal.api.r.vk.com/method/batch.call?v=5.291"));
+        //    if (!string.IsNullOrEmpty(_userAgent)) hmsg.Headers.Add("User-Agent", _userAgent);
+        //    if (_useLegoAppearance) hmsg.Headers.Add("X-LEGO-REDESIGN", "1");
+
+        //    hmsg.Content = new StringContent(jsonRequest);
+
+        //    var response = await httpClient.SendAsync(hmsg);
+        //    response.EnsureSuccessStatusCode();
+        //    string respString = await response.Content.ReadAsStringAsync();
+
+        //    hmsg.Dispose();
+        //    response.Dispose();
+
+        //    VKAPIResponse<T> apiResponse = JsonConvert.DeserializeObject<VKAPIResponse<T>>(respString);
+        //    if (apiResponse.Error != null) throw apiResponse.Error;
+        //    if (apiResponse.ExecuteErrors != null) throw new APIExecuteException(apiResponse.ExecuteErrors);
+        //    return apiResponse.Response;
+        //}
+
+        private static async Task<List<VKAPIResponse>> CallBatchAsync(List<VKAPIMethod> methods)
         {
-            if (parameters == null) parameters = new Dictionary<string, string>();
-            parameters.Add("v", "5.299");
+            ArgumentNullException.ThrowIfNull(methods);
+            if (methods.Count == 0) return new List<VKAPIResponse>();
 
             if (httpClient.DefaultRequestHeaders.Authorization == null)
                 httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
 
-            HttpRequestMessage hmsg = new HttpRequestMessage(HttpMethod.Post, new Uri($"https://api.vk.ru/method/{method}"));
+            var payload = new
+            {
+                requests = methods.Select((m, i) => new
+                {
+                    id = i.ToString(),
+                    method = m.Method,
+                    @params = m.Parameters ?? new Dictionary<string, string>()
+                }).ToList()
+            };
+
+            string json = JsonConvert.SerializeObject(payload);
+
+            using var hmsg = new HttpRequestMessage(HttpMethod.Post, new Uri("https://internal.api.vk.com/method/batch.call?v=5.291"))
+            {
+                Version = new Version(2, 0)
+            };
+
             if (!string.IsNullOrEmpty(_userAgent)) hmsg.Headers.Add("User-Agent", _userAgent);
             if (_useLegoAppearance) hmsg.Headers.Add("X-LEGO-REDESIGN", "1");
+            hmsg.Content = new StringContent(json, Encoding.UTF8, "application/json");
 
-            hmsg.Content = new FormUrlEncodedContent(parameters);
-
-            var response = await httpClient.SendAsync(hmsg);
+            using var response = await httpClient.SendAsync(hmsg);
             response.EnsureSuccessStatusCode();
             string respString = await response.Content.ReadAsStringAsync();
 
-            hmsg.Dispose();
-            response.Dispose();
+            JObject root = JObject.Parse(respString);
 
-            VKAPIResponse<T> apiResponse = JsonConvert.DeserializeObject<VKAPIResponse<T>>(respString);
-            if (apiResponse.Error != null) throw apiResponse.Error;
-            if (apiResponse.ExecuteErrors != null) throw new APIExecuteException(apiResponse.ExecuteErrors);
-            return apiResponse.Response;
+            if (root["error"] is JToken topError && topError.Type != JTokenType.Null)
+                throw topError.ToObject<APIException>();
+
+            var results = new VKAPIResponse[methods.Count];
+
+            if (root["responses"] is JArray items)
+            {
+                foreach (JToken item in items)
+                {
+                    if (!int.TryParse(item["id"]?.ToString(), out int index) || index < 0 || index >= methods.Count)
+                        continue;
+
+                    var result = new VKAPIResponse();
+                    JToken body = item["body"];
+
+                    if (body?["error"] is JToken err && err.Type != JTokenType.Null)
+                    {
+                        result.Error = err.ToObject<APIException>();
+                    }
+                    else if (body?["response"] is JToken resp && resp.Type != JTokenType.Null)
+                    {
+                        result.Response = resp.ToObject(methods[index].ResponseType);
+                    }
+
+                    results[index] = result;
+                }
+            }
+
+            return results.ToList();
         }
 
         #endregion

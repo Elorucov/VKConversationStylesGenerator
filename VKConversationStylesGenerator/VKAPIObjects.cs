@@ -4,7 +4,9 @@ using System.Runtime.InteropServices;
 namespace VKConversationStylesGenerator
 {
 
-    public class Gradient
+    #region Appearance
+
+    public sealed class Gradient
     {
         [JsonProperty("angle")]
         public int Angle { get; set; }
@@ -13,9 +15,7 @@ namespace VKConversationStylesGenerator
         public List<string> Colors { get; set; }
     }
 
-    #region Appearance
-
-    public class AppearanceColors
+    public sealed class AppearanceColors
     {
         [JsonProperty("bubble_gradient")]
         public Gradient BubbleGradient { get; set; }
@@ -26,11 +26,14 @@ namespace VKConversationStylesGenerator
         [JsonProperty("header_tint")]
         public string HeaderTint { get; set; }
 
+        [JsonProperty("overlay_tint")]
+        public string OverlayTint { get; set; }
+
         [JsonProperty("write_bar_tint")]
         public string WriteBarTint { get; set; }
     }
 
-    public class Appearance
+    public sealed class Appearance
     {
         [JsonProperty("id")]
         public string Id { get; set; }
@@ -46,6 +49,12 @@ namespace VKConversationStylesGenerator
 
         [JsonProperty("is_hidden")]
         public bool IsHidden { get; set; }
+    }
+
+    public sealed class GetAppearancesResponse
+    {
+        [JsonProperty("appearances")]
+        public List<Appearance> Appearances { get; set; }
     }
 
     #endregion
@@ -64,13 +73,13 @@ namespace VKConversationStylesGenerator
         public double Height { get; set; }
     }
 
-    public class VectorBackgroundSource : BackgroundSource
+    public sealed class VectorBackgroundSource : BackgroundSource
     {
         [JsonProperty("opacity")]
         public double Opacity { get; set; }
     }
 
-    public class ColorEllipse
+    public sealed class ColorEllipse
     {
         [JsonProperty("x")]
         public double X { get; set; }
@@ -88,7 +97,7 @@ namespace VKConversationStylesGenerator
         public double RadiusY { get; set; }
     }
 
-    public class Blur
+    public sealed class Blur
     {
         [JsonProperty("color")]
         public string Color { get; set; }
@@ -100,7 +109,7 @@ namespace VKConversationStylesGenerator
         public double Radius { get; set; }
     }
 
-    public class VectorBackground
+    public sealed class VectorBackground
     {
         [JsonProperty("svg")]
         public VectorBackgroundSource SVG { get; set; }
@@ -115,7 +124,7 @@ namespace VKConversationStylesGenerator
         public Blur Blur { get; set; }
     }
 
-    public class BackgroundSources
+    public sealed class BackgroundSources
     {
         [JsonProperty("type")]
         public string Type { get; set; }
@@ -127,7 +136,7 @@ namespace VKConversationStylesGenerator
         public BackgroundSource Raster { get; set; }
     }
 
-    public class Background
+    public sealed class Background
     {
         [JsonProperty("id")]
         public string Id { get; set; }
@@ -145,9 +154,15 @@ namespace VKConversationStylesGenerator
         public bool IsHidden { get; set; }
     }
 
+    public sealed class GetBackgroundsResponse
+    {
+        [JsonProperty("backgrounds")]
+        public List<Background> Backgrounds { get; set; }
+    }
+
     #endregion
 
-    public class Style
+    public sealed class Style
     {
         [JsonProperty("id")]
         public string Id { get; set; }
@@ -165,7 +180,7 @@ namespace VKConversationStylesGenerator
         public bool IsHidden { get; set; }
     }
 
-    public class StyleLang
+    public sealed class StyleLang
     {
         [JsonProperty("id")]
         public string Id { get; set; }
@@ -174,21 +189,24 @@ namespace VKConversationStylesGenerator
         public string Value { get; set; }
     }
 
-    public class ExecStylesResponse
+    public sealed class GetStylesResponse
     {
-        [JsonProperty("appearances")]
-        public List<Appearance> Appearances { get; set; }
+        [JsonProperty("items")]
+        public List<Style> Items { get; set; }
+    }
 
-        [JsonProperty("backgrounds")]
-        public List<Background> Backgrounds { get; set; }
+    public sealed class GetStylesLangResponse
+    {
+        [JsonProperty("lang")]
+        public string Lang { get; set; }
 
         [JsonProperty("styles")]
-        public List<Style> Styles { get; set; }
+        public List<StyleLang> Styles { get; set; }
     }
 
     #region Core
 
-    public class APIException : Exception
+    public sealed class APIException : Exception
     {
         [JsonProperty("error_code")]
         public int Code { get; set; }
@@ -200,33 +218,66 @@ namespace VKConversationStylesGenerator
         public string Method { get; set; }
     }
 
-    public class APIExecuteException : Exception
-    {
-        public new string Message { get; set; }
+    //public sealed class APIExecuteException : Exception
+    //{
+    //    public new string Message { get; set; }
 
-        public APIExecuteException(List<APIException> apiexs)
+    //    public APIExecuteException(List<APIException> apiexs)
+    //    {
+    //        string output = "Multiple errors occured in execute code:";
+    //        foreach (var apiex in CollectionsMarshal.AsSpan(apiexs))
+    //        {
+    //            output += $"\n{apiex.Method} — {apiex.Code}: {apiex.Message}";
+    //        }
+    //        Message = output;
+    //    }
+    //}
+
+    //public class VKAPIResponse<T>
+    //{
+
+    //    [JsonProperty("response")]
+    //    public T Response { get; set; }
+
+    //    [JsonProperty("error")]
+    //    public APIException Error { get; set; }
+
+    //    [JsonProperty("execute_errors")]
+    //    public List<APIException> ExecuteErrors { get; set; }
+    //}
+
+    #region Batch
+
+    public abstract class VKAPIMethod
+    {
+        public string Method { get; set; }
+        public Dictionary<string, string> Parameters { get; set; } = new();
+        public Type ResponseType { get; protected set; }
+    }
+
+    public sealed class VKAPIMethod<T> : VKAPIMethod
+    {
+        public VKAPIMethod(string method, Dictionary<string, string> parameters = null)
         {
-            string output = "Multiple errors occured in execute code:";
-            foreach (var apiex in CollectionsMarshal.AsSpan(apiexs))
-            {
-                output += $"\n{apiex.Method} — {apiex.Code}: {apiex.Message}";
-            }
-            Message = output;
+            Method = method;
+            Parameters = parameters ?? new Dictionary<string, string>();
+            ResponseType = typeof(T);
         }
     }
 
-    public class VKAPIResponse<T>
+    public sealed class VKAPIResponse
     {
-
-        [JsonProperty("response")]
-        public T Response { get; set; }
-
-        [JsonProperty("error")]
+        public object Response { get; set; }
         public APIException Error { get; set; }
 
-        [JsonProperty("execute_errors")]
-        public List<APIException> ExecuteErrors { get; set; }
+        public T GetResponse<T>()
+        {
+            if (Error != null) throw Error;
+            return (T)Response;
+        }
     }
+
+    #endregion
 
     #endregion
 }
