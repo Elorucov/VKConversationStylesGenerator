@@ -13,7 +13,7 @@ namespace VKConversationStylesGenerator
     public sealed class OutputStyles
     {
         [JsonProperty("appearances")]
-        public List<Appearance> Appearances { get; init; }
+        public List<Appearance> Appearances { get; set; }
 
         [JsonProperty("backgrounds")]
         public List<Background> Backgrounds { get; set; }
@@ -120,7 +120,7 @@ namespace VKConversationStylesGenerator
             try
             {
                 List<VKAPIMethod> methods = new List<VKAPIMethod> { 
-                    new VKAPIMethod<GetAppearancesResponse>("messages.getAppearances", new Dictionary<string, string> {{ "show_hidden", "1" }}),
+                    new VKAPIMethod<GetAppearancesResponse>("messages.getAppearances", new Dictionary<string, string> {{ "show_hidden", "1" } }),
                     new VKAPIMethod<GetBackgroundsResponse>("messages.getBackgrounds", new Dictionary<string, string> {{ "show_hidden", "1" }}),
                     new VKAPIMethod<GetStylesResponse>("messages.getConversationStyles", new Dictionary<string, string> {{ "show_hidden", _onlyActual ? "0" : "1" } })
                 };
@@ -194,6 +194,18 @@ namespace VKConversationStylesGenerator
                         if (background != null) necessary.Add(background);
                     }
                     _stylesInfo.Backgrounds = necessary;
+                }
+
+                // Store only appearances that mentioned in styles if _onlyActual = true
+                if (_onlyActual)
+                {
+                    List<Appearance> mentioned= new List<Appearance>();
+                    foreach (Style style in CollectionsMarshal.AsSpan(_stylesInfo.Styles))
+                    {
+                        var appearance = _stylesInfo.Appearances.FirstOrDefault(b => b.Id == style.AppearanceId);
+                        if (appearance != null) mentioned.Add(appearance);
+                    }
+                    _stylesInfo.Appearances = mentioned;
                 }
 
                 // Download backgrounds
